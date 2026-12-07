@@ -11,9 +11,10 @@
 
 const char *vertexShaderSource = "#version 330 core\n"
     "layout (location = 0) in vec3 aPos;\n"
+    "uniform mat4 uVP;\n"
     "void main()\n"
     "{\n"
-    "   gl_Position = vec4(aPos.x, aPos.y, aPos.z, 1.0);\n"
+    "   gl_Position = uVP * vec4(aPos, 1.0);\n"
     "}\0";
 //glsl is the languages that gpu's run on 
 // layout line basically declares an input of 3 floats and says it comes from attribute slot 0
@@ -87,23 +88,18 @@ int main(int argc, char** argv) {
         minY = std::min(minY, pts[i+1]);
         maxY = std::max(maxY, pts[i+1]);
     }
-    std::cout << "\nminX : " << minX << "\nminY : " << minY << "\nmaxX : " << maxX << "\nmaxY : " << maxY;
     float cx = (minX + maxX) / 2;
     float cy = (minY + maxY) / 2;
     float range = std::max(maxX - minX, maxY - minY);
     if(range == 0) {
         range = 1;
     }
-    for (size_t i = 0; i + 2 < pts.size(); i+= 3) {
-        pts[i] = (pts[i] - cx) / range * 1.8f;
-        pts[i+1] = (pts[i+1] - cy) / range * 1.8f; 
-        std::cout << "The new bounds after normalization are : " << "\npts[i] : " << pts[i] << "\npts[i+1] : " << pts[i+1];
-    }
 
     //pushing front fake dot
     ctrl.push_back(2 * pts[0] - pts[3]);//x front fake dot
     ctrl.push_back(2 * pts[1] - pts[4]);//y front fake dot
-
+    float halfW = (maxX - minX) / 2 + 0.1f * range, halfH = (maxY-minY)/2 + 0.1f * range;
+    
     for (size_t i = 0; i+2 < pts.size(); i+=3) {
         ctrl.push_back(pts[i]); //real dot x
         ctrl.push_back(pts[i+1]); //real dot y
@@ -175,6 +171,8 @@ int main(int argc, char** argv) {
         glfwTerminate();
         return -1;
     }
+    int loc = glGetUniformLocation(shaderProgram, "uVP");
+    std::cout << loc;
     glDeleteShader(vertexShader);
     glDeleteShader(fragmentShader);
     //now the program after compiling has its own shader copy so the shader objects become deadweight
@@ -204,8 +202,28 @@ int main(int argc, char** argv) {
         glClearColor(0.2f, 0.2f, 0.2f, 1.0f); //sets colour to clear
         glClear(GL_COLOR_BUFFER_BIT); //actually fills the colour
         glPointSize(8.0f);
+        int w, h;
+        glfwGetFramebufferSize(window, &w, &h);
+        float aspect = (float)w/h;
+        float hw = halfW;
+        float hh = halfH;
+        if(hw/hh < aspect) {
+            hw = hh*aspect;
+        }
+        else{
+            hh = hw/aspect;
+        }
+        glViewport(0, 0, w, h);
+        float m[16] = {0};
+        m[0] = 1/hw;
+        m[5] = 1/hh;
+        m[10] = 1;
+        m[12] = -cx / hw;
+        m[13] = -cy / hh;
+        m[15] = 1;
         // 4. draw the object
         glUseProgram(shaderProgram);//opengl is a state machine and this sets the current program to my program
+        glUniformMatrix4fv(loc, 1, GL_FALSE, m);
         glBindVertexArray(VAO2);//restores everything the vao recorded or held earlier
         glDrawArrays(GL_LINE_STRIP, 0, curve.size()/ 3);//the actual drawing ; gl_triangles is basically group the three vertices as a triangle ; 0 is the index of the first vertex to use and 3 is how many vertices to process
         glBindVertexArray(VAO); //what we draw goes into the back buffeer and gets swapped into the front buffer
